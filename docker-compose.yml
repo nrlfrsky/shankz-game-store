@@ -1,0 +1,71 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: laravel-app
+    restart: unless-stopped
+    working_dir: /var/www
+    volumes:
+      - .:/var/www
+    networks:
+      - laravel
+
+  nginx:
+    image: nginx:alpine
+    container_name: laravel_nginx
+    restart: unless-stopped
+    ports:
+      - "8000:80"
+    volumes:
+      - .:/var/www
+      - ./nginx:/etc/nginx/conf.d
+    networks:
+      - laravel
+    depends_on:
+      - app
+
+  db:
+    image: postgres:15
+    container_name: laravel_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: db_topup
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: '#Postgres@8565'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backups:/backups
+    networks:
+      - laravel
+
+  postgres_backup:
+    image: postgres:15
+    container_name: postgres_backup
+    restart: unless-stopped
+    depends_on:
+      - db
+    environment:
+      PGPASSWORD: "#Postgres@8565"
+    volumes:
+      - ./backups:/backups
+    command: >
+      sh -c '
+        while true; do
+          if [ "$(date +%H:%M)" = "01:00" ]; then
+            pg_dump -h db -U postgres -Fc db_topup > /backups/db_topup_$(date +%F_%H-%M-%S).backup;
+            find /backups -name "*.backup" -mtime +30 -delete;
+            sleep 60;
+          fi;
+          sleep 30;
+        done
+      '
+    networks:
+      - laravel
+
+networks:
+  laravel:
+    driver: bridge
+
+volumes:
+  postgres_data:
